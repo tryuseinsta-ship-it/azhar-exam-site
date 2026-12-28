@@ -653,11 +653,16 @@ function mePage(){
       <p style="color:#8f98bf;font-size:12px;margin:8px 0 0">الاسم بيظهر في ترحيب الصفحة الرئيسية بس، ومش بيتبعت لأي مكان.</p>
     </div>
 
-    <div class="subjects" style="grid-template-columns:repeat(4,1fr);margin-bottom:20px">
-      <div class="subject" style="cursor:default"><p style="margin:0;font-size:11px;color:#9aa3c7">امتحانات</p><h3 style="font-size:22px">${num(hist.length)}</h3></div>
-      <div class="subject" style="cursor:default"><p style="margin:0;font-size:11px;color:#9aa3c7">أسئلة محلولة</p><h3 style="font-size:22px">${num(solved)}</h3></div>
-      <div class="subject" style="cursor:default"><p style="margin:0;font-size:11px;color:#9aa3c7">متوسط الدقة</p><h3 style="font-size:22px">${avg}%</h3></div>
-      <div class="subject" style="cursor:default"><p style="margin:0;font-size:11px;color:#9aa3c7">أيام متواصلة</p><h3 style="font-size:22px">${streakDays()}</h3></div>
+    <div class="score-card" style="margin-bottom:18px;display:flex;align-items:center;gap:18px;flex-wrap:wrap">
+      <div class="dial" style="--p:${avg}"><div class="inner"><b>${avg}%</b><span>متوسط الدقة</span></div></div>
+      <div style="flex:1;min-width:180px">
+        <div class="verdict" style="font-size:17px;margin:0">${hist.length ? (avg >= 85 ? 'مستواك ثابت وقوي' : avg >= 65 ? 'مستواك كويس ومحتاج تثبيت' : 'محتاج مراجعة مركّزة') : 'لسه مفيش امتحانات'}</div>
+        <div class="chips" style="margin-top:8px">
+          <span class="chipstat">${num(hist.length)} امتحان</span>
+          <span class="chipstat">${num(solved)} سؤال</span>
+          <span class="chipstat">${streakDays()} يوم متواصل</span>
+        </div>
+      </div>
     </div>
 
     ${stats.length ? `<div class="review" style="margin-bottom:16px">
