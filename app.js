@@ -208,8 +208,8 @@ function subjectPage(name){
     <h3 style="margin:34px 0 6px;font-size:19px">📚 تدريب من غير درجات</h3>
     <p style="color:#9aa3c7;font-size:14px;margin:0 0 14px">بنك الأسئلة الإضافي وأسئلة مقالية — من غير درجة.</p>
     <div class="subjects" style="grid-template-columns:repeat(3,1fr)">
-      ${s.ext.length ? card('#/bank/' + encodeURIComponent(s.name), 'بنك أسئلة إضافي', 'بنك أسئلة إضافي', `<b>${num(s.counts.ext)}</b> سؤال`) : ''}
-      ${s.essays.length ? card('#/essays/' + encodeURIComponent(s.name), 'مقالي', 'أسئلة مقالية', `<b>${num(s.counts.essays)}</b> سؤال`) : ''}
+      ${s.ext.length ? card('#/bank/' + encodeURIComponent(s.name), 'بنك إضافي · موضوعات', 'بنك أسئلة إضافي', `<b>${num(s.counts.ext)}</b> سؤال`) : ''}
+      ${s.essays.length ? card('#/essays/' + encodeURIComponent(s.name), 'مقالي · ' + Math.ceil(s.essays.length / ESSAY_PAGE) + ' مجموعات', 'أسئلة مقالية', `<b>${num(s.counts.essays)}</b> سؤال`) : ''}
     </div>
   </section>`;
   app.querySelectorAll('[data-go]').forEach(c => c.onclick = () => { location.hash = c.dataset.go; });
@@ -296,7 +296,7 @@ function essaysPage(raw){
   <section style="padding:8px 0 40px">
     <a class="chip" href="#/s/${encodeURIComponent(s.name)}">← ${esc(s.name)}</a>
     <div class="section-head" style="margin-top:18px">
-      <div><h2>${esc(s.name)} · أسئلة مقالية</h2><p>المجموعة ${idx + 1} من ${groups}. جاوب على ورقة؛ المقالي مش بيتصحح تلقائي ومفيش درجات هنا — بس تقدر تشوف الإجابة النموذجية بعد ما تجاوب.</p></div>
+      <div><h2>${esc(s.name)} · أسئلة مقالية</h2><p>المجموعة ${idx + 1} من ${groups}. اكتب إجابتك في الصندوق وهنصححها لك زي الأستاذ، والإجابة النموذجية تظهر لو إجابتك ناقصة أو غلط.</p></div>
     </div>
     <div class="subjects" style="grid-template-columns:repeat(2,1fr)">
       ${slice.map((q, k) => `<article class="subject" data-go="#/essay/${encodeURIComponent(s.name)}/${idx * ESSAY_PAGE + k}" style="--accent:#ff3d8b;--accent-2:#7c5cff;--accent-soft:#ff3d8b18;--accent-line:#ff3d8b55;--accent-glow:#ff3d8b44">
@@ -321,24 +321,48 @@ function essayQuestion(raw){
   const n = Number(nStr) || 0;
   const q = s.essays[n];
   if (!q) return essaysPage(name);
-  const revealed = store.get('az_reveal_' + name + '_' + n, false);
+  const key = 'az_essay_' + name + '_' + n;
+  const saved = store.get(key, null);
+  const draft = store.get(key + '_draft', '');
+  const g = saved ? saved.g : null;
+  const showModel = g && (g.verdict === 'partial' || g.verdict === 'weak' || g.verdict === 'empty');
+  const verdictText = g ? ({good: 'إجابة كاملة ✓', partial: 'إجابة ناقصة', weak: 'الإجابة مش دقيقة', empty: 'لسه مفيش إجابة'}[g.verdict]) : '';
+  const verdictColor = g ? (g.verdict === 'good' ? '#c6ff3d' : g.verdict === 'partial' ? '#ffb020' : '#ff3d8b') : '';
+  const teacher = g ? (g.verdict === 'good'
+    ? 'المصحح: إجابة كاملة، ذكرت أهم النقاط اللي في الكتاب. كمّل كده.'
+    : g.verdict === 'empty'
+      ? 'المصحح: مشفتش إجابة. اكتب اللي فاكره الأول، وبعدها شوف الإجابة النموذجية وقارن.'
+      : `المصحح: إجابتك فيها ${g.hit.length} من أهم ${g.hit.length + g.miss.length} نقطة. ${g.miss.length ? 'اللي ناقص عندك: ' + g.miss.slice(0, 6).map(w => '«' + w + '»').join(' · ') + '.' : ''}`) : '';
   app.innerHTML = `
+  ${nav('subjects')}
   <section class="exam-wrap" style="padding-top:10px">
     <div>
       <a class="chip" href="#/essays/${encodeURIComponent(s.name)}/${Math.floor(n / ESSAY_PAGE)}">← رجوع للمجموعة</a>
       <div class="qcard" style="margin-top:16px">
         <div class="qmeta"><span class="pill">سؤال ${n + 1} من ${num(s.essays.length)}</span><span class="pill dim">مقالي${q.t ? ' · ' + esc(q.t) : ''}</span></div>
         <p class="qtext">${esc(q.q)}</p>
-        ${srcLine(q, 'margin-top:14px')}
-        ${revealed ? `<div class="mini-q" style="margin:18px 0 0;background:rgba(198,255,61,.07);border-color:rgba(198,255,61,.35)">
-          <p style="margin:0 0 8px;color:#c6ff3d;font-size:13px">الإجابة النموذجية</p>
-          <p style="margin:0;line-height:2;color:#e8ecff">${esc(q.a || 'مفيش إجابة نموذجية محفوظة للسؤال ده.')}</p>
-        </div>` : `<p style="color:#9aa3c7;margin:18px 0 0;line-height:1.9">اكتب إجابتك على ورقة الأول، وبعدين شوف الإجابة النموذجية وقارن.</p>`}
-        <div class="qfoot" style="gap:12px;flex-wrap:wrap">
-          ${!revealed ? `<button class="btn btn-primary" id="reveal" style="padding:14px 24px">شوف الإجابة النموذجية</button>` : ''}
+        ${srcLine(q, 'margin-top:12px')}
+
+        <label class="essay-box" style="display:block;margin-top:16px">
+          <span style="color:#9aa3c7;font-size:12px;display:block;margin-bottom:6px">اكتب إجابتك هنا</span>
+          <textarea id="essayAns" rows="6" placeholder="اكتب إجابتك زي ما هتكتبها في ورقة الامتحان…">${esc(draft)}</textarea>
+        </label>
+
+        <div class="qfoot" style="gap:10px;flex-wrap:wrap;margin-top:12px">
+          <button class="btn btn-primary" id="checkEssay" style="padding:12px 20px">صحّح إجابتي</button>
+          ${saved ? `<button class="btn btn-ghost" id="clearEssay" style="padding:12px 18px">امسح وحاول تاني</button>` : ''}
           ${n + 1 < s.essays.length ? `<a class="btn btn-ghost" href="#/essay/${encodeURIComponent(s.name)}/${n + 1}">السؤال التالي</a>` : ''}
-          <a class="btn btn-ghost" href="#/s/${encodeURIComponent(s.name)}">رجوع للمادة</a>
         </div>
+
+        ${g ? `<div class="mini-q" style="margin:16px 0 0;border-color:${verdictColor}55;background:${verdictColor}11">
+          <p style="margin:0 0 6px;color:${verdictColor};font-size:13px;font-weight:800">${verdictText}</p>
+          <p style="margin:0;line-height:1.9;color:#e8ecff;font-size:13px">${esc(teacher)}</p>
+        </div>` : ''}
+
+        ${showModel ? `<div class="mini-q" style="margin:12px 0 0;background:rgba(198,255,61,.07);border-color:rgba(198,255,61,.35)">
+          <p style="margin:0 0 8px;color:#c6ff3d;font-size:13px">الإجابة النموذجية</p>
+          <p style="margin:0;line-height:2;color:#e8ecff;font-size:13px">${esc(q.a || 'مفيش إجابة نموذجية محفوظة للسؤال ده.')}</p>
+        </div>` : (g && g.verdict === 'good' ? `<p style="color:#8f98bf;font-size:12px;margin:12px 0 0">الإجابة النموذجية مش ظاهرة لأن إجابتك كاملة — تقدر تشوفها لو حبيت بعد ما تمسح وتحاول تاني.</p>` : '')}
       </div>
     </div>
     <aside class="side">
@@ -352,13 +376,56 @@ function essayQuestion(raw){
         </div>
       </div>
       <div class="side-card">
-        <h4>نصيحة</h4>
-        <p class="tip">المقالي في البوت من غير تصحيح تلقائي، وهنا نفس الحكاية: تقييمك لنفسك هو الأهم.</p>
+        <h4>طريقة التصحيح</h4>
+        <p class="tip">التصحيح بيقارن إجابتك بأهم نقاط الإجابة النموذجية. الإجابة النموذجية بتظهر لو إجابتك ناقصة أو غلط، زي الأستاذ بالظبط.</p>
       </div>
     </aside>
   </section>`;
-  const rev = document.getElementById('reveal');
-  if (rev) rev.onclick = () => { store.set('az_reveal_' + name + '_' + n, true); essayQuestion(raw); };
+
+  const ta = document.getElementById('essayAns');
+  if (ta) ta.oninput = () => store.set(key + '_draft', ta.value);
+  const btn = document.getElementById('checkEssay');
+  if (btn) btn.onclick = () => {
+    const answer = (document.getElementById('essayAns').value || '').trim();
+    const g2 = gradeEssay(answer, q.a || '');
+    store.set(key, {g: g2, answer, at: Date.now()});
+    essayQuestion(raw);
+  };
+  const clr = document.getElementById('clearEssay');
+  if (clr) clr.onclick = () => { store.set(key, null); store.set(key + '_draft', ''); essayQuestion(raw); };
+}
+
+/* ---------- تصحيح المقالي (محلي، من غير أي API) ---------- */
+const AR_STOP = new Set(('من في على عن الى إلى أن ان إن او أو ثم قد كان كانت يكون تكون هذا هذه ذلك تلك هو هي هم ما لا لم لن مع كل بعض غير بين عند حيث كما لكن بل حتى إذا اذا وهو وهي التي الذي الذين ما ماذا متى كيف أين اين هل نعم ثم جدا أيضا ايضا كذلك مثل نحو دون قبل بعد فوق تحت داخل خارج أي اي كلها جميعا').split(' '));
+function normAr(t){
+  return String(t || '')
+    .replace(/[\u064B-\u0652\u0670\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+function keyTerms(model){
+  const words = normAr(model).split(' ').filter(w => w.length >= 3 && !AR_STOP.has(w));
+  const seen = new Map();
+  for (const w of words) seen.set(w, (seen.get(w) || 0) + 1);
+  const uniq = [...seen.keys()];
+  return uniq.slice(0, 24);
+}
+function gradeEssay(answer, model){
+  const a = normAr(answer), m = normAr(model);
+  if (!a || a.length < 8) return {verdict: 'empty', coverage: 0, hit: [], miss: keyTerms(model).slice(0, 8)};
+  const terms = keyTerms(model);
+  const aWords = new Set(a.split(' '));
+  const hit = terms.filter(t => aWords.has(t));
+  const miss = terms.filter(t => !aWords.has(t));
+  const coverage = terms.length ? hit.length / terms.length : 0;
+  const lenRatio = m.length ? a.length / m.length : 0;
+  let verdict = 'weak';
+  if (coverage >= 0.5 && lenRatio >= 0.35) verdict = 'good';
+  else if ((coverage >= 0.22 && lenRatio >= 0.15) || hit.length >= 4) verdict = 'partial';
+  return {verdict, coverage, hit, miss, lenRatio};
 }
 
 /* ---------- 8. الامتحان ---------- */
@@ -519,7 +586,7 @@ function scoresPage(){
   const hist = store.get('az_history', []);
   app.innerHTML = `
   <section style="padding:10px 0 60px">
-    <div class="section-head"><div><h2>درجاتك المحفوظة</h2><p>آخر ${hist.length} امتحان على الجهاز ده، وكلها اتبعتت على البوت.</p></div></div>
+    <div class="section-head"><div><h2>درجاتك المحفوظة</h2><p>آخر ${hist.length} ${hist.length === 1 ? 'امتحان' : 'امتحانات'} على الجهاز ده، وكلها اتبعتت على البوت.</p></div></div>
     ${hist.length ? `<div class="subjects" style="grid-template-columns:repeat(2,1fr)">${hist.map(h => `<article class="subject" style="cursor:default">
       <p style="margin:0 0 6px;font-size:12px;color:#9aa3c7">${esc(h.subject)}</p>
       <h3 style="font-size:17px">${esc(h.lesson)}</h3>
@@ -537,7 +604,7 @@ function aboutPage(){
     <div class="review">
       <p style="line-height:2;color:#c3cae8">١. <b>المواد</b>: كل مادة لها صفحتها، وجواها قسمين زي البوت: 📝 امتحانات بدرجات (الترم، امتحان على درس، امتحان مخصص من درس لدرس) و 📚 تدريب من غير درجات (بنك أسئلة إضافي وأسئلة مقالية).</p>
       <p style="line-height:2;color:#c3cae8">٢. <b>الامتحان</b>: ١٠ أسئلة اختيار من متعدد، التصحيح بعد التسليم، والدرجة بتوصل على بوت التيليجرام <b>@iloveusomuchktktbot</b>.</p>
-      <p style="line-height:2;color:#c3cae8">٣. <b>المقالي</b>: زي البوت بالظبط — مجموعات، من غير تصحيح تلقائي ومن غير درجات، بس تقدر تشوف الإجابة النموذجية بعد ما تجاوب.</p>
+      <p style="line-height:2;color:#c3cae8">٣. <b>المقالي</b>: مجموعات مرقمة زي البوت، بتكتب إجابتك في صندوق، والتصحيح بيقارنها بأهم نقاط الإجابة النموذجية. لو إجابتك ناقصة أو غلط تظهرلك الإجابة النموذجية زي ما الأستاذ بيصحح.</p>
       <p style="line-height:2;color:#9aa3c7">إجمالي البنك: ${num(t.questions)} سؤال في ${t.subjects} مادة (${num(t.mcq)} اختيار من متعدد + ${num(t.essays)} مقالي)، من كتب الأزهر 2026/2027.</p>
     </div>
   </section>`;
