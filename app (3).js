@@ -334,7 +334,6 @@ function essayQuestion(raw){
       ? 'المصحح: مشفتش إجابة. اكتب اللي فاكره الأول، وبعدها شوف الإجابة النموذجية وقارن.'
       : `المصحح: إجابتك فيها ${g.hit.length} من أهم ${g.hit.length + g.miss.length} نقطة. ${g.miss.length ? 'اللي ناقص عندك: ' + g.miss.slice(0, 6).map(w => '«' + w + '»').join(' · ') + '.' : ''}`) : '';
   app.innerHTML = `
-  ${nav('subjects')}
   <section class="exam-wrap" style="padding-top:10px">
     <div>
       <a class="chip" href="#/essays/${encodeURIComponent(s.name)}/${Math.floor(n / ESSAY_PAGE)}">← رجوع للمجموعة</a>
