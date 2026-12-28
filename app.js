@@ -158,7 +158,7 @@ function progressStrip(){
   const best = hist.reduce((m, h) => Math.max(m, Math.round((h.score / Math.max(1, h.total)) * 100)), 0);
   const last = hist[0];
   return `<div class="mini-q" style="margin:14px 0 0;padding:10px 12px">
-    <p style="margin:0;font-size:12.5px;color:#c3cae8;line-height:1.9">وصلتك ${hist.length} امتحان · حليت ${num(solved)} سؤال · أعلى درجة ${best}%</p>
+    <p style="margin:0;font-size:12.5px;color:#c3cae8;line-height:1.9">وصلتك ${hist.length} ${hist.length === 1 ? 'امتحان' : 'امتحانات'} · حليت ${num(solved)} سؤال · أعلى درجة ${best}%</p>
     <p style="margin:4px 0 0;font-size:12px;color:#9aa3c7">آخر امتحان: ${esc(last.lesson || '')} — <a href="#/scores" style="color:#9fd8ff;text-decoration:none">درجاتك المحفوظة ←</a></p>
   </div>`;
 }
@@ -537,14 +537,16 @@ async function finishExam(){
   renderResult({pack, rows, score, total: rows.length, seconds, sent: null, name});
 
   let sent = false, error = '';
-  try {
-    const r = await fetch(GRADE_URL, {
-      method: 'POST', headers: {'content-type': 'application/json'},
-      body: JSON.stringify({subject: pack.subject, lesson: pack.label, score, total: rows.length, seconds, name})
-    });
-    const j = await r.json();
-    sent = Boolean(j.ok); error = j.error || '';
-  } catch (e) { error = 'network'; }
+  for (let attempt = 0; attempt < 2 && !sent; attempt++) {
+    try {
+      const r = await fetch(GRADE_URL, {
+        method: 'POST', headers: {'content-type': 'application/json'},
+        body: JSON.stringify({subject: pack.subject, lesson: pack.label, score, total: rows.length, seconds, name})
+      });
+      const j = await r.json();
+      sent = Boolean(j.ok); error = j.error || '';
+    } catch (e) { error = 'network'; await new Promise(res => setTimeout(res, 800)); }
+  }
 
   const hist = store.get('az_history', []);
   hist.unshift({subject: pack.subject, lesson: pack.label, score, total: rows.length, seconds, at: Date.now(), sent});
