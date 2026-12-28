@@ -28,13 +28,28 @@ const esc = (s) => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>
 const accent = (i) => PALETTE[i % PALETTE.length];
 const num = (n) => Number(n).toLocaleString('en');
 const isExamPack = (l) => /^امتحان/.test(l.label || '');
+const srcOf = (q) => (q && q.src != null && INDEX.sources[q.src]) ? INDEX.sources[q.src] : null;
+function srcLine(q, cls){
+  const sc = srcOf(q);
+  if (!sc && !(q && q.pg)) return '';
+  const title = sc ? esc(sc.title) : '';
+  const bits = [];
+  if (q && q.pg) bits.push('صفحة ' + num(q.pg));
+  if (q && q.loc) bits.push(esc(q.loc));
+  if (sc && sc.publisher) bits.push(esc(sc.publisher));
+  const label = [title, bits.join(' · ')].filter(Boolean).join(' — ');
+  const body = sc && sc.url
+    ? `<a href="${esc(sc.url)}" target="_blank" rel="noopener">${label}</a>`
+    : label;
+  return `<div class="src"${cls?` style="${cls}"`:''}>📖 المصدر: ${body}</div>`;
+}
 
 async function boot(){
   try {
     const res = await fetch('site.json', {cache: 'no-store'});
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const site = await res.json();
-    INDEX = {totals: site.totals, subjects: site.subjects.map(s => ({
+    INDEX = {totals: site.totals, sources: site.sources || [], subjects: site.subjects.map(s => ({
       name: s.name,
       fiqh: Boolean(s.fiqh),
       counts: s.counts,
@@ -314,6 +329,7 @@ function essayQuestion(raw){
       <div class="qcard" style="margin-top:16px">
         <div class="qmeta"><span class="pill">سؤال ${n + 1} من ${num(s.essays.length)}</span><span class="pill dim">مقالي${q.t ? ' · ' + esc(q.t) : ''}</span></div>
         <p class="qtext">${esc(q.q)}</p>
+        ${srcLine(q, 'margin-top:14px')}
         ${revealed ? `<div class="mini-q" style="margin:18px 0 0;background:rgba(198,255,61,.07);border-color:rgba(198,255,61,.35)">
           <p style="margin:0 0 8px;color:#c6ff3d;font-size:13px">الإجابة النموذجية</p>
           <p style="margin:0;line-height:2;color:#e8ecff">${esc(q.a || 'مفيش إجابة نموذجية محفوظة للسؤال ده.')}</p>
@@ -432,7 +448,7 @@ async function finishExam(){
   if (tick) { clearInterval(tick); tick = null; }
   const {pack, picked, answers, startedAt} = exam;
   const seconds = Math.round((Date.now() - startedAt) / 1000);
-  const rows = picked.map((q, k) => ({q: q.q, picked: answers[k], correct: q.o[q.a], ok: answers[k] === q.a, e: q.e}));
+  const rows = picked.map((q, k) => ({q: q.q, picked: answers[k], correct: q.o[q.a], ok: answers[k] === q.a, e: q.e, src: q.src, pg: q.pg, loc: q.loc}));
   const score = rows.filter(r => r.ok).length;
   const name = store.get('az_name', '');
   renderResult({pack, rows, score, total: rows.length, seconds, sent: null, name});
@@ -479,7 +495,7 @@ function renderResult({pack, rows, score, total, seconds, sent, error, name}){
       <h3>مراجعة سريعة</h3>
       ${rows.map(r => `<div class="rev-row">
         <div class="mark ${r.ok ? 'ok' : 'no'}">${r.ok ? '✓' : '✕'}</div>
-        <div class="txt">${esc(r.q)}<span>${r.ok ? 'إجابتك صح' : 'الإجابة الصح: ' + esc(r.correct)}</span></div>
+        <div class="txt">${esc(r.q)}<span>${r.ok ? 'إجابتك صح' : 'الإجابة الصح: ' + esc(r.correct)}</span>${srcLine(r)}</div>
       </div>`).join('')}
       <div style="display:flex;gap:12px;margin-top:22px;flex-wrap:wrap">
         <a class="btn btn-primary" href="#/s/${encodeURIComponent(pack.subject)}">امتحان تاني</a>

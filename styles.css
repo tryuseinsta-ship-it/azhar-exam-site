@@ -190,3 +190,75 @@ h1.display{font-family:'Tajawal';font-weight:900;font-size:64px;line-height:1.08
   .qtext{font-size:19px}
   .footer{padding:20px 18px;flex-wrap:wrap}
 }
+
+/* source-of-answer line */
+.src{margin-top:8px;font-size:12px;color:#8f98bf;line-height:1.7}
+.src a{color:#9fd8ff;text-decoration:none;border-bottom:1px dotted rgba(159,216,255,.5)}
+.src a:hover{color:#c6ff3d}
+
+/* compact phone layout */
+@media (max-width:480px){
+  .topbar{padding:10px 12px;gap:8px;flex-wrap:wrap}
+  .brand .logo{width:34px;height:34px;border-radius:11px}
+  .brand-text strong{font-size:15px}
+  .brand-text span{font-size:10.5px}
+  .nav{display:flex!important;gap:5px;margin:0;order:3;width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .chip{padding:5px 9px!important;font-size:11px!important;white-space:nowrap}
+  .top-actions .streak{font-size:11px;padding:5px 8px}
+  .top-actions .avatar{width:30px;height:30px;font-size:13px}
+  main{padding:0 12px}
+  .hero{grid-template-columns:1fr!important;gap:16px;padding:12px 0 20px}
+  h1.display{font-size:28px!important;line-height:1.35}
+  .kicker{font-size:10.5px!important;padding:5px 10px!important}
+  .lead{font-size:13.5px!important;line-height:1.8;max-width:none}
+  .cta-row{gap:8px;margin-top:14px}
+  .btn{padding:11px 16px!important;font-size:13px!important;border-radius:12px!important}
+  .stats{gap:8px;margin-top:16px}
+  .stat{padding:8px 10px!important;border-radius:12px}
+  .stat b{font-size:17px!important}
+  .stat span{font-size:10px!important}
+  .hero-card{padding:14px!important;border-radius:18px!important}
+  .hero-card h3{font-size:12.5px;margin-bottom:10px}
+  .mini-q{padding:10px 12px!important;border-radius:12px!important;margin-bottom:8px!important}
+  .mini-q p{font-size:12px!important;line-height:1.7}
+  .marquee{padding:8px 0;font-size:11px}
+  .section-head{margin-bottom:12px!important;gap:8px;align-items:flex-start;flex-wrap:wrap}
+  .section-head h2{font-size:20px!important}
+  .section-head p{font-size:11.5px!important;line-height:1.7}
+  .subjects{grid-template-columns:repeat(2,1fr)!important;gap:9px!important;margin-bottom:26px!important}
+  .subject{padding:11px!important;border-radius:14px!important;min-height:0!important}
+  .subject .icon{width:32px!important;height:32px!important;border-radius:10px!important;font-size:15px!important;margin-bottom:8px!important}
+  .subject h3{font-size:12.5px!important;line-height:1.5!important;margin-bottom:4px!important}
+  .subject p{font-size:10.5px!important;margin-bottom:8px!important}
+  .subject-foot{font-size:10.5px!important;margin-top:8px!important}
+  .subject .go{width:22px;height:22px;font-size:11px}
+  .qcard{padding:14px!important;border-radius:16px!important}
+  .qmeta{gap:6px;margin-bottom:10px}
+  .pill{font-size:10.5px!important;padding:4px 8px!important}
+  .qtext{font-size:16px!important;line-height:1.75!important;margin-bottom:14px!important}
+  .opt{padding:10px 11px!important;border-radius:12px!important;gap:9px;font-size:13px!important}
+  .opt b{width:24px!important;height:24px!important;border-radius:8px!important;font-size:11px!important}
+  .qfoot{margin-top:14px;gap:8px}
+  .exam-wrap{grid-template-columns:1fr!important;gap:12px}
+  .side{display:none!important}
+  .result{grid-template-columns:1fr!important;gap:14px}
+  .score-card{padding:14px!important;border-radius:16px!important}
+  .dial{width:112px!important;height:112px!important}
+  .dial .inner b{font-size:20px!important}
+  .dial .inner span{font-size:9.5px!important}
+  .verdict{font-size:17px!important;margin-top:8px}
+  .sub-verdict{font-size:11px!important}
+  .chips{gap:5px;margin-top:8px}
+  .chipstat{font-size:10px!important;padding:4px 8px!important}
+  .tg{padding:9px 10px!important;border-radius:12px!important;margin-top:10px}
+  .tg b{font-size:11.5px!important}
+  .tg span{font-size:10px!important}
+  .review{padding:14px!important;border-radius:16px!important}
+  .review h3{font-size:14px!important;margin-bottom:8px!important}
+  .rev-row{padding:8px 0!important;gap:8px}
+  .mark{width:20px!important;height:20px!important;font-size:11px!important}
+  .rev-row .txt{font-size:12px!important;line-height:1.7}
+  .rev-row .txt span{font-size:11px!important}
+  .src{font-size:10.5px!important;margin-top:5px}
+  .footer{padding:12px!important;font-size:10.5px!important;gap:6px}
+}
