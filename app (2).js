@@ -1,0 +1,558 @@
+const PALETTE = [
+  ['#7c5cff','#25e5ff'], ['#25e5ff','#c6ff3d'], ['#ff3d8b','#7c5cff'],
+  ['#ffb020','#ff3d8b'], ['#c6ff3d','#25e5ff'], ['#7c5cff','#ffb020'],
+  ['#25e5ff','#7c5cff'], ['#ff3d8b','#ffb020'], ['#8b5cf6','#22d3ee']
+];
+const ICONS = {
+  'الفيزياء':'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="2.4" fill="currentColor" stroke="none"/><ellipse cx="12" cy="12" rx="9.5" ry="4" transform="rotate(45 12 12)"/><ellipse cx="12" cy="12" rx="9.5" ry="4" transform="rotate(-45 12 12)"/></svg>',
+  'الكيمياء':'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 3h6M10 3v5l-5 9a2 2 0 0 0 1.8 3h10.4A2 2 0 0 0 19 17l-5-9V3"/><path d="M7.5 14h9" stroke-linecap="round"/></svg>',
+  'الرياضيات':'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 18 20 6" stroke-linecap="round"/><path d="M4 6h6M7 3v6" stroke-linecap="round"/><circle cx="17" cy="17" r="2.6"/></svg>',
+  'التربية الدينية':'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3c-3 2.6-4.5 5.6-4.5 8.5a4.5 4.5 0 0 0 9 0C16.5 8.6 15 5.6 12 3Z"/><path d="M4 21h16" stroke-linecap="round"/></svg>'
+};
+const GENERIC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5V5.5Z"/><path d="M8 7h8M8 11h6" stroke-linecap="round"/></svg>';
+
+const GRADE_URL = location.hostname.endsWith('github.io') ? 'https://azhar-science-exams.netlify.app/api/grade' : '/api/grade';
+const ESSAY_PAGE = 5;
+const app = document.getElementById('app');
+const store = {
+  get(k, d){ try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+};
+let INDEX = null;
+let PACKS = new Map();
+let exam = null;
+let tick = null;
+
+const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const accent = (i) => PALETTE[i % PALETTE.length];
+const num = (n) => Number(n).toLocaleString('en');
+const isExamPack = (l) => /^امتحان/.test(l.label || '');
+const srcOf = (q) => (q && q.src != null && INDEX.sources[q.src]) ? INDEX.sources[q.src] : null;
+function srcLine(q, cls){
+  const sc = srcOf(q);
+  if (!sc && !(q && q.pg)) return '';
+  const title = sc ? esc(sc.title) : '';
+  const bits = [];
+  if (q && q.pg) bits.push('صفحة ' + num(q.pg));
+  if (q && q.loc) bits.push(esc(q.loc));
+  if (sc && sc.publisher) bits.push(esc(sc.publisher));
+  const label = [title, bits.join(' · ')].filter(Boolean).join(' — ');
+  const body = sc && sc.url
+    ? `<a href="${esc(sc.url)}" target="_blank" rel="noopener">${label}</a>`
+    : label;
+  return `<div class="src"${cls?` style="${cls}"`:''}>📖 المصدر: ${body}</div>`;
+}
+
+async function boot(){
+  try {
+    const res = await fetch('site.json', {cache: 'no-store'});
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const site = await res.json();
+    INDEX = {totals: site.totals, sources: site.sources || [], subjects: site.subjects.map(s => ({
+      name: s.name,
+      fiqh: Boolean(s.fiqh),
+      counts: s.counts,
+      lessons: s.lessons,
+      exams: s.lessons.filter(isExamPack),
+      drills: s.lessons.filter(l => !isExamPack(l)),
+      ext: (s.extension || []).map((x, i) => ({key: 'x:' + s.name + ':' + i, topic: x.topic, count: x.count, questions: x.questions})),
+      essays: s.essays || []
+    }))};
+    PACKS = new Map();
+    for (const s of INDEX.subjects) {
+      for (const l of s.lessons) PACKS.set('l:' + l.id, {kind: 'mcq', subject: s.name, label: l.label, questions: l.questions});
+      for (const x of s.ext) PACKS.set(x.key, {kind: 'mcq', subject: s.name, label: x.topic, questions: x.questions});
+    }
+  } catch (e) {
+    app.innerHTML = '<section style="padding:50px 20px;text-align:center"><h1 style="font-size:26px;margin-bottom:14px">مش قادر أحمّل الأسئلة</h1><p style="color:#9aa3c7;line-height:1.9">اتأكد من الإنترنت وجرب تاني.</p><button class="btn btn-primary" style="margin-top:18px" onclick="location.reload()">جرب تاني</button></section>';
+    return;
+  }
+  route();
+  window.addEventListener('hashchange', route);
+}
+
+function route(){
+  const h = location.hash.replace(/^#\/?/, '');
+  if (tick) { clearInterval(tick); tick = null; }
+  if (h.startsWith('exam/')) return startExam(decodeURIComponent(h.slice(5)));
+  if (h.startsWith('s/')) return subjectPage(decodeURIComponent(h.slice(2)));
+  if (h.startsWith('lessons/')) return lessonPicker(decodeURIComponent(h.slice(8)));
+  if (h.startsWith('range/')) return rangePicker(decodeURIComponent(h.slice(6)));
+  if (h.startsWith('bank/')) return bankPage(decodeURIComponent(h.slice(5)));
+  if (h.startsWith('essays/')) return essaysPage(decodeURIComponent(h.slice(7)));
+  if (h.startsWith('essay/')) return essayQuestion(decodeURIComponent(h.slice(6)));
+  if (h === 'fiqh') return fiqhPage();
+  if (h === 'scores') return scoresPage();
+  if (h === 'about') return aboutPage();
+  if (h === 'privacy') return privacyPage();
+  return homePage();
+}
+
+/* ---------- 1. القائمة الرئيسية: اختار المادة ---------- */
+function homePage(){
+  const t = INDEX.totals;
+  const normal = INDEX.subjects.filter(s => !s.fiqh);
+  const fiqh = INDEX.subjects.filter(s => s.fiqh);
+  app.innerHTML = `
+  <section class="hero">
+    <div>
+      <div class="kicker"><i></i> تانية ثانوي أزهري · القسم العلمي · 2026/2027</div>
+      <h1 class="display">امتحن نفسك<br><span class="grad">زي الأزهر بالظبط</span></h1>
+      <p class="lead">📚 اختار المادة. جوه كل مادة هتلاقي امتحانات بدرجات، وتدريبات من غير درجات حسب المتاح. نماذج الترم الأول مبنية على الكتب الرسمية.</p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="#/s/${encodeURIComponent(normal[0].name)}">ابدأ بالمادة الأولى</a>
+        <a class="btn btn-ghost" href="#/scores">درجاتك المحفوظة</a>
+      </div>
+      <div class="stats">
+        <div class="stat"><b>${num(t.questions)}</b><span>سؤال كامل زي البوت</span></div>
+        <div class="stat"><b>${t.subjects}</b><span>مادة</span></div>
+        <div class="stat"><b>${num(t.essays)}</b><span>سؤال مقالي</span></div>
+      </div>
+    </div>
+    <aside class="hero-card">
+      <h3>إزاي بتشتغل</h3>
+      <div class="mini-q">
+        <p>١. تختار المادة، وبعدها الامتحان أو التدريب</p>
+        <p style="margin:0">٢. الامتحان ١٠ أسئلة والوقت شغال</p>
+      </div>
+      <div class="mini-q" style="margin:0">
+        <p>٣. التصحيح بيظهر بعد التسليم</p>
+        <p style="margin:0;color:#c6ff3d">٤. الدرجة بتوصل على البوت فوراً</p>
+      </div>
+    </aside>
+  </section>
+
+  <div class="marquee"><div class="marquee-track">
+    ${normal.slice(0,9).map(s=>`<span>${esc(s.name)}</span>`).join('')}${normal.slice(0,9).map(s=>`<span>${esc(s.name)}</span>`).join('')}
+  </div></div>
+
+  <section>
+    <div class="section-head">
+      <div><h2>📚 اختار المادة</h2><p>نفس ترتيب البوت بالظبط: كل مادة ليها امتحاناتها وبنك أسئلتها وأسئلتها المقالية.</p></div>
+    </div>
+    <div class="subjects">
+      ${normal.map((s, i) => subjectCard(s, i)).join('')}
+      ${fiqh.length ? `<article class="subject" data-fiqh="1" style="--accent:#7c5cff;--accent-2:#25e5ff;--accent-soft:#7c5cff22;--accent-line:#7c5cff66;--accent-glow:#7c5cff55">
+        <div class="icon" style="color:#7c5cff">${GENERIC}</div>
+        <h3>الفقه · اختار المذهب</h3>
+        <p>${fiqh.length} مذاهب · ${num(fiqh.reduce((n,s)=>n+s.counts.mcq+s.counts.essays,0))} سؤال</p>
+        <div class="subject-foot"><span>اختار المذهب اللي بتدرسه</span><span class="go">←</span></div>
+      </article>` : ''}
+    </div>
+  </section>`;
+  app.querySelectorAll('[data-subject]').forEach(card => card.onclick = () => { location.hash = '#/s/' + encodeURIComponent(card.dataset.subject); });
+  const f = app.querySelector('[data-fiqh]');
+  if (f) f.onclick = () => { location.hash = '#/fiqh'; };
+}
+
+function subjectCard(s, i){
+  const [a, b] = accent(i);
+  const done = store.get('az_done_' + s.name, 0);
+  const total = s.counts.mcq + s.counts.essays;
+  const pct = Math.min(100, Math.round(done / Math.max(1, total) * 100));
+  return `<article class="subject" data-subject="${esc(s.name)}" style="--accent:${a};--accent-2:${b};--accent-soft:${a}22;--accent-line:${a}66;--accent-glow:${a}55">
+    <div class="icon" style="color:${a}">${ICONS[s.name] || GENERIC}</div>
+    <h3>${esc(s.name)}</h3>
+    <p>${s.counts.lessons} درس · ${num(total)} سؤال</p>
+    <div class="bar"><i style="width:${pct}%"></i></div>
+    <div class="subject-foot"><span>حليت <b>${done}</b></span><span class="go">←</span></div>
+  </article>`;
+}
+
+/* ---------- 2. الفقه · اختار المذهب ---------- */
+function fiqhPage(){
+  const fiqh = INDEX.subjects.filter(s => s.fiqh);
+  app.innerHTML = `
+  <section style="padding:10px 0 40px">
+    <a class="chip" href="#/">← المواد</a>
+    <div class="section-head" style="margin-top:18px">
+      <div><h2>الفقه · الترم الأول</h2><p>اختار المذهب اللي بتدرسه في المعهد. كل مذهب له كتابه وأسئلته.</p></div>
+    </div>
+    <div class="subjects">
+      ${fiqh.map((s, i) => subjectCard(s, i)).join('')}
+    </div>
+  </section>`;
+  app.querySelectorAll('[data-subject]').forEach(card => card.onclick = () => { location.hash = '#/s/' + encodeURIComponent(card.dataset.subject); });
+}
+
+/* ---------- 3. صفحة المادة (زي البوت: امتحانات بدرجات + تدريب من غير درجات) ---------- */
+function subjectPage(name){
+  const s = INDEX.subjects.find(x => x.name === name);
+  if (!s) return homePage();
+  const i = INDEX.subjects.indexOf(s);
+  const [a] = accent(i);
+  const st = `--accent:${a};--accent-2:#25e5ff;--accent-soft:${a}18;--accent-line:${a}55;--accent-glow:${a}44`;
+  const total = s.counts.mcq + s.counts.essays;
+  const card = (href, kicker, title, foot) => `<article class="subject" data-go="${esc(href)}" style="${st}">
+      <p style="margin:0 0 8px;color:#9aa3c7;font-size:12px">${kicker}</p>
+      <h3 style="font-size:17px;line-height:1.6">${title}</h3>
+      <div class="subject-foot" style="margin-top:16px"><span>${foot}</span><span class="go">←</span></div>
+    </article>`;
+  app.innerHTML = `
+  <section style="padding:8px 0 40px">
+    <a class="chip" href="#/">← المواد</a>
+    <div class="section-head" style="margin-top:18px">
+      <div><h2>${esc(s.name)} · الترم الأول</h2><p>${s.counts.lessons} درس · ${num(total)} سؤال · امتحان بدرجة أو تدريب حر</p></div>
+      <div class="pill" style="border-color:${a}66;background:${a}22;color:#fff">${num(total)} سؤال</div>
+    </div>
+
+    <h3 style="margin:26px 0 6px;font-size:19px">📝 امتحانات بدرجات</h3>
+    <p style="color:#9aa3c7;font-size:14px;margin:0 0 14px">الدرجة بتظهر بعد التسليم وبتوصل على البوت.</p>
+    <div class="subjects" style="grid-template-columns:repeat(3,1fr)">
+      ${s.exams.map(l => card('#/exam/' + encodeURIComponent('l:' + l.id), 'امتحان', esc(l.label), `<b>${l.count}</b> سؤال`)).join('')}
+      ${card('#/lessons/' + encodeURIComponent(s.name), 'امتحانات الدروس', 'امتحان على درس', `${s.drills.length} درس`)}
+      ${card('#/range/' + encodeURIComponent(s.name), 'امتحان مخصص', 'امتحان مخصص · من درس لدرس', 'اختار النطاق')}
+    </div>
+
+    <h3 style="margin:34px 0 6px;font-size:19px">📚 تدريب من غير درجات</h3>
+    <p style="color:#9aa3c7;font-size:14px;margin:0 0 14px">بنك الأسئلة الإضافي وأسئلة مقالية — من غير درجة.</p>
+    <div class="subjects" style="grid-template-columns:repeat(3,1fr)">
+      ${s.ext.length ? card('#/bank/' + encodeURIComponent(s.name), 'بنك إضافي · موضوعات', 'بنك أسئلة إضافي', `<b>${num(s.counts.ext)}</b> سؤال`) : ''}
+      ${s.essays.length ? card('#/essays/' + encodeURIComponent(s.name), 'مقالي · ' + Math.ceil(s.essays.length / ESSAY_PAGE) + ' مجموعات', 'أسئلة مقالية', `<b>${num(s.counts.essays)}</b> سؤال`) : ''}
+    </div>
+  </section>`;
+  app.querySelectorAll('[data-go]').forEach(c => c.onclick = () => { location.hash = c.dataset.go; });
+}
+
+/* ---------- 4. امتحانات الدروس ---------- */
+function lessonPicker(name){
+  const s = INDEX.subjects.find(x => x.name === name);
+  if (!s) return homePage();
+  const st = `--accent:#7c5cff;--accent-2:#25e5ff;--accent-soft:#7c5cff18;--accent-line:#7c5cff55;--accent-glow:#7c5cff44`;
+  app.innerHTML = `
+  <section style="padding:8px 0 40px">
+    <a class="chip" href="#/s/${encodeURIComponent(s.name)}">← ${esc(s.name)}</a>
+    <div class="section-head" style="margin-top:18px"><div><h2>${esc(s.name)} · امتحانات الدروس</h2><p>اختار الدرس اللي عايز تمتحن فيه.</p></div></div>
+    <div class="subjects" style="grid-template-columns:repeat(3,1fr)">
+      ${s.drills.map(l => `<article class="subject" data-go="#/exam/${encodeURIComponent('l:' + l.id)}" style="${st}">
+        <p style="margin:0 0 8px;color:#9aa3c7;font-size:12px">الترم ${l.term}</p>
+        <h3 style="font-size:17px;line-height:1.6">${esc(l.label)}</h3>
+        <div class="subject-foot" style="margin-top:16px"><span><b>${l.count}</b> سؤال</span><span class="go">←</span></div>
+      </article>`).join('') || '<p style="color:#9aa3c7">مفيش دروس هنا.</p>'}
+    </div>
+  </section>`;
+  app.querySelectorAll('[data-go]').forEach(c => c.onclick = () => { location.hash = c.dataset.go; });
+}
+
+/* ---------- 5. امتحان مخصص · من درس لدرس ---------- */
+function rangePicker(name){
+  const s = INDEX.subjects.find(x => x.name === name);
+  if (!s) return homePage();
+  const list = s.lessons;
+  app.innerHTML = `
+  <section style="padding:8px 0 40px;max-width:720px">
+    <a class="chip" href="#/s/${encodeURIComponent(s.name)}">← ${esc(s.name)}</a>
+    <div class="section-head" style="margin-top:18px"><div><h2>${esc(s.name)} · امتحان مخصص</h2><p>من درس لدرس: اختار أول درس وآخر درس، والامتحان هيتجمع من النطاق ده.</p></div></div>
+    <div class="review" style="display:grid;gap:16px">
+      <label style="display:grid;gap:8px"><span style="color:#9aa3c7;font-size:14px">من درس</span>
+        <select id="from" class="btn btn-ghost" style="width:100%;padding:14px">${list.map((l,i)=>`<option value="${i}">${esc(l.label)}</option>`).join('')}</select></label>
+      <label style="display:grid;gap:8px"><span style="color:#9aa3c7;font-size:14px">لدرس</span>
+        <select id="to" class="btn btn-ghost" style="width:100%;padding:14px">${list.map((l,i)=>`<option value="${i}"${i===list.length-1?' selected':''}>${esc(l.label)}</option>`).join('')}</select></label>
+      <button class="btn btn-primary" id="goRange" style="justify-content:center">ابدأ الامتحان</button>
+    </div>
+  </section>`;
+  document.getElementById('goRange').onclick = () => {
+    const a = Number(document.getElementById('from').value), b = Number(document.getElementById('to').value);
+    const lo = Math.min(a, b), hi = Math.max(a, b);
+    const pool = [];
+    for (let k = lo; k <= hi; k++) pool.push(...list[k].questions);
+    if (!pool.length) return flash('النطاق ده مفيش فيه أسئلة');
+    beginExam({kind: 'mcq', subject: s.name, label: `${list[lo].label} → ${list[hi].label}`, questions: pool});
+  };
+}
+
+/* ---------- 6. بنك أسئلة إضافي ---------- */
+function bankPage(name){
+  const s = INDEX.subjects.find(x => x.name === name);
+  if (!s) return homePage();
+  const st = `--accent:#25e5ff;--accent-2:#c6ff3d;--accent-soft:#25e5ff18;--accent-line:#25e5ff55;--accent-glow:#25e5ff44`;
+  app.innerHTML = `
+  <section style="padding:8px 0 40px">
+    <a class="chip" href="#/s/${encodeURIComponent(s.name)}">← ${esc(s.name)}</a>
+    <div class="section-head" style="margin-top:18px"><div><h2>${esc(s.name)} · بنك أسئلة إضافي</h2><p>${num(s.counts.ext)} سؤال من امتحانات الأزهر والنماذج، مرتبين بالموضوع. تدريب من غير درجات.</p></div></div>
+    <div class="subjects" style="grid-template-columns:repeat(3,1fr)">
+      ${s.ext.map(x => `<article class="subject" data-go="#/exam/${encodeURIComponent(x.key)}" style="${st}">
+        <p style="margin:0 0 8px;color:#9aa3c7;font-size:12px">موضوع</p>
+        <h3 style="font-size:17px;line-height:1.6">${esc(x.topic)}</h3>
+        <div class="subject-foot" style="margin-top:16px"><span><b>${x.count}</b> سؤال</span><span class="go">←</span></div>
+      </article>`).join('')}
+    </div>
+  </section>`;
+  app.querySelectorAll('[data-go]').forEach(c => c.onclick = () => { location.hash = c.dataset.go; });
+}
+
+/* ---------- 7. أسئلة مقالية (زي البوت: مجموعات) ---------- */
+function essaysPage(raw){
+  const parts = raw.split('/');
+  const name = parts[0];
+  const set = Number(parts[1] || 0) || 0;
+  const s = INDEX.subjects.find(x => x.name === name);
+  if (!s) return homePage();
+  const groups = Math.ceil(s.essays.length / ESSAY_PAGE);
+  const idx = Math.max(0, Math.min(groups - 1, set));
+  const slice = s.essays.slice(idx * ESSAY_PAGE, idx * ESSAY_PAGE + ESSAY_PAGE);
+  app.innerHTML = `
+  <section style="padding:8px 0 40px">
+    <a class="chip" href="#/s/${encodeURIComponent(s.name)}">← ${esc(s.name)}</a>
+    <div class="section-head" style="margin-top:18px">
+      <div><h2>${esc(s.name)} · أسئلة مقالية</h2><p>المجموعة ${idx + 1} من ${groups}. جاوب على ورقة؛ المقالي مش بيتصحح تلقائي ومفيش درجات هنا — بس تقدر تشوف الإجابة النموذجية بعد ما تجاوب.</p></div>
+    </div>
+    <div class="subjects" style="grid-template-columns:repeat(2,1fr)">
+      ${slice.map((q, k) => `<article class="subject" data-go="#/essay/${encodeURIComponent(s.name)}/${idx * ESSAY_PAGE + k}" style="--accent:#ff3d8b;--accent-2:#7c5cff;--accent-soft:#ff3d8b18;--accent-line:#ff3d8b55;--accent-glow:#ff3d8b44">
+        <p style="margin:0 0 8px;color:#9aa3c7;font-size:12px">${idx * ESSAY_PAGE + k + 1}. سؤال مقالي</p>
+        <h3 style="font-size:16px;line-height:1.8">${esc(q.q).slice(0, 140)}${q.q.length > 140 ? '…' : ''}</h3>
+        <div class="subject-foot" style="margin-top:16px"><span>افتح السؤال</span><span class="go">←</span></div>
+      </article>`).join('')}
+    </div>
+    <div style="display:flex;gap:12px;margin-top:22px;flex-wrap:wrap">
+      ${idx > 0 ? `<a class="btn btn-ghost" href="#/essays/${encodeURIComponent(s.name)}/${idx - 1}">المجموعة السابقة</a>` : ''}
+      ${idx + 1 < groups ? `<a class="btn btn-ghost" href="#/essays/${encodeURIComponent(s.name)}/${idx + 1}">المجموعة التالية</a>` : ''}
+      <a class="btn btn-primary" href="#/s/${encodeURIComponent(s.name)}">رجوع للمادة</a>
+    </div>
+  </section>`;
+  app.querySelectorAll('[data-go]').forEach(c => c.onclick = () => { location.hash = c.dataset.go; });
+}
+
+function essayQuestion(raw){
+  const [name, nStr] = raw.split('/');
+  const s = INDEX.subjects.find(x => x.name === name);
+  if (!s) return homePage();
+  const n = Number(nStr) || 0;
+  const q = s.essays[n];
+  if (!q) return essaysPage(name);
+  const revealed = store.get('az_reveal_' + name + '_' + n, false);
+  app.innerHTML = `
+  <section class="exam-wrap" style="padding-top:10px">
+    <div>
+      <a class="chip" href="#/essays/${encodeURIComponent(s.name)}/${Math.floor(n / ESSAY_PAGE)}">← رجوع للمجموعة</a>
+      <div class="qcard" style="margin-top:16px">
+        <div class="qmeta"><span class="pill">سؤال ${n + 1} من ${num(s.essays.length)}</span><span class="pill dim">مقالي${q.t ? ' · ' + esc(q.t) : ''}</span></div>
+        <p class="qtext">${esc(q.q)}</p>
+        ${srcLine(q, 'margin-top:14px')}
+        ${revealed ? `<div class="mini-q" style="margin:18px 0 0;background:rgba(198,255,61,.07);border-color:rgba(198,255,61,.35)">
+          <p style="margin:0 0 8px;color:#c6ff3d;font-size:13px">الإجابة النموذجية</p>
+          <p style="margin:0;line-height:2;color:#e8ecff">${esc(q.a || 'مفيش إجابة نموذجية محفوظة للسؤال ده.')}</p>
+        </div>` : `<p style="color:#9aa3c7;margin:18px 0 0;line-height:1.9">اكتب إجابتك على ورقة الأول، وبعدين شوف الإجابة النموذجية وقارن.</p>`}
+        <div class="qfoot" style="gap:12px;flex-wrap:wrap">
+          ${!revealed ? `<button class="btn btn-primary" id="reveal" style="padding:14px 24px">شوف الإجابة النموذجية</button>` : ''}
+          ${n + 1 < s.essays.length ? `<a class="btn btn-ghost" href="#/essay/${encodeURIComponent(s.name)}/${n + 1}">السؤال التالي</a>` : ''}
+          <a class="btn btn-ghost" href="#/s/${encodeURIComponent(s.name)}">رجوع للمادة</a>
+        </div>
+      </div>
+    </div>
+    <aside class="side">
+      <div class="side-card">
+        <h4>خريطة المجموعة</h4>
+        <div class="qdots">
+          ${s.essays.slice(Math.floor(n / ESSAY_PAGE) * ESSAY_PAGE, Math.floor(n / ESSAY_PAGE) * ESSAY_PAGE + ESSAY_PAGE).map((_, k) => {
+            const abs = Math.floor(n / ESSAY_PAGE) * ESSAY_PAGE + k;
+            return `<a class="qdot ${abs === n ? 'now' : ''}" href="#/essay/${encodeURIComponent(s.name)}/${abs}" style="text-decoration:none">${abs + 1}</a>`;
+          }).join('')}
+        </div>
+      </div>
+      <div class="side-card">
+        <h4>نصيحة</h4>
+        <p class="tip">المقالي في البوت من غير تصحيح تلقائي، وهنا نفس الحكاية: تقييمك لنفسك هو الأهم.</p>
+      </div>
+    </aside>
+  </section>`;
+  const rev = document.getElementById('reveal');
+  if (rev) rev.onclick = () => { store.set('az_reveal_' + name + '_' + n, true); essayQuestion(raw); };
+}
+
+/* ---------- 8. الامتحان ---------- */
+function shuffle(a){
+  const pool = a.slice();
+  for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+  return pool;
+}
+
+async function startExam(packId){
+  app.innerHTML = `<section style="padding:60px 0;text-align:center;color:#9aa3c7">بنجهز الامتحان…</section>`;
+  const pack = PACKS.get(packId);
+  if (!pack || !pack.questions || !pack.questions.length) { app.innerHTML = `<section style="padding:60px 0;text-align:center">مفيش أسئلة هنا. <a class="chip" href="#/">ارجع</a></section>`; return; }
+  beginExam(pack);
+}
+
+function beginExam(pack){
+  const picked = shuffle(pack.questions).slice(0, Math.min(10, pack.questions.length));
+  exam = {pack, picked, i: 0, answers: new Array(picked.length).fill(null), startedAt: Date.now()};
+  renderQuestion();
+  tick = setInterval(updateTimer, 1000);
+}
+
+function updateTimer(){
+  const t = document.getElementById('examClock');
+  if (!t || !exam) return;
+  const s = Math.floor((Date.now() - exam.startedAt) / 1000);
+  t.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+function renderQuestion(){
+  const {pack, picked, i, answers} = exam;
+  const q = picked[i];
+  const chosen = answers[i];
+  app.innerHTML = `
+  <section class="exam-wrap">
+    <div>
+      <div class="exam-bar">
+        <div class="who"><b>${esc(pack.subject)}</b><span>${esc(pack.label)}</span></div>
+        <div class="timer"><div class="ring" style="--p:${Math.round((i) / picked.length * 100)}"><b id="examClock">0:00</b></div></div>
+      </div>
+      <div class="qcard">
+        <div class="qmeta"><span class="pill">سؤال ${i + 1} من ${picked.length}</span><span class="pill dim">اختيار من متعدد</span></div>
+        <p class="qtext">${esc(q.q)}</p>
+        <div class="opts">
+          ${q.o.map((o, k) => `<div class="opt${chosen === k ? ' sel' : ''}" data-opt="${k}"><b>${['أ','ب','ج','د','هـ','و'][k] || k + 1}</b><span>${esc(o)}</span></div>`).join('')}
+        </div>
+        <div class="qfoot">
+          <button class="btn btn-primary" id="nextBtn" style="padding:14px 26px">${i + 1 === picked.length ? 'سلّم الامتحان' : 'السؤال التالي'}</button>
+          <div class="progress"><i style="width:${Math.round((i + 1) / picked.length * 100)}%"></i></div>
+        </div>
+      </div>
+    </div>
+    <aside class="side">
+      <div class="side-card">
+        <h4>خريطة الامتحان</h4>
+        <div class="qdots">
+          ${picked.map((_, k) => `<div class="qdot ${answers[k] !== null ? 'done' : ''} ${k === i ? 'now' : ''}">${k + 1}</div>`).join('')}
+        </div>
+      </div>
+      <div class="side-card">
+        <h4>نصيحة</h4>
+        <p class="tip">الامتحان بدرجة واحدة في آخر سؤال، والدرجة بتوصل على البوت بعد التسليم.</p>
+      </div>
+    </aside>
+  </section>`;
+  updateTimer();
+  app.querySelectorAll('[data-opt]').forEach(o => o.onclick = () => {
+    exam.answers[i] = Number(o.dataset.opt);
+    renderQuestion();
+  });
+  document.getElementById('nextBtn').onclick = () => {
+    if (exam.answers[i] === null) { flash('اختار إجابة الأول'); return; }
+    if (i + 1 < picked.length) { exam.i++; renderQuestion(); }
+    else finishExam();
+  };
+}
+
+function flash(msg){
+  let n = document.getElementById('toast');
+  if (!n) { n = el(`<div id="toast" style="position:fixed;bottom:26px;left:50%;transform:translateX(-50%);background:#ff3d8b;color:#fff;padding:12px 22px;border-radius:14px;font-size:14px;z-index:99;box-shadow:0 20px 40px -20px #ff3d8b"></div>`); document.body.appendChild(n); }
+  n.textContent = msg; n.style.opacity = '1';
+  clearTimeout(n._t); n._t = setTimeout(() => { n.style.opacity = '0'; }, 1800);
+}
+
+async function finishExam(){
+  if (tick) { clearInterval(tick); tick = null; }
+  const {pack, picked, answers, startedAt} = exam;
+  const seconds = Math.round((Date.now() - startedAt) / 1000);
+  const rows = picked.map((q, k) => ({q: q.q, picked: answers[k], correct: q.o[q.a], ok: answers[k] === q.a, e: q.e, src: q.src, pg: q.pg, loc: q.loc}));
+  const score = rows.filter(r => r.ok).length;
+  const name = store.get('az_name', '');
+  renderResult({pack, rows, score, total: rows.length, seconds, sent: null, name});
+
+  let sent = false, error = '';
+  try {
+    const r = await fetch(GRADE_URL, {
+      method: 'POST', headers: {'content-type': 'application/json'},
+      body: JSON.stringify({subject: pack.subject, lesson: pack.label, score, total: rows.length, seconds, name})
+    });
+    const j = await r.json();
+    sent = Boolean(j.ok); error = j.error || '';
+  } catch (e) { error = 'network'; }
+
+  const hist = store.get('az_history', []);
+  hist.unshift({subject: pack.subject, lesson: pack.label, score, total: rows.length, seconds, at: Date.now(), sent});
+  store.set('az_history', hist.slice(0, 60));
+  const doneKey = 'az_done_' + pack.subject;
+  store.set(doneKey, store.get(doneKey, 0) + rows.length);
+
+  renderResult({pack, rows, score, total: rows.length, seconds, sent, error, name});
+}
+
+function renderResult({pack, rows, score, total, seconds, sent, error, name}){
+  const pct = Math.round(score / total * 100);
+  const mins = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  const verdict = pct >= 90 ? 'وحش يا بطل' : pct >= 75 ? 'شغل حلو جداً' : pct >= 50 ? 'كويس، كمّل' : 'محتاج مراجعة';
+  const tg = sent === null
+    ? `<div class="tg"><div class="ico">…</div><div><b>ببعت درجتك على البوت…</b><span>@iloveusomuchktktbot</span></div></div>`
+    : sent
+      ? `<div class="tg"><div class="ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#7fe9ff" stroke-width="1.9"><path d="M21 3 3 10.5l6 2.4 2.4 6L21 3Z" stroke-linejoin="round"/></svg></div><div><b>وصلت درجتك على البوت</b><span>@iloveusomuchktktbot · ${new Date().toLocaleTimeString('ar-EG', {hour:'2-digit', minute:'2-digit'})}</span></div></div>`
+      : `<div class="tg" style="background:rgba(255,61,139,.1);border-color:rgba(255,61,139,.4)"><div class="ico" style="background:rgba(255,61,139,.18)">!</div><div><b>الدرجة ما اتبعتتش</b><span>جرّب تبعتها تاني من تحت</span></div></div>`;
+  app.innerHTML = `
+  <section class="result">
+    <div class="score-card">
+      <div class="dial" style="--p:${pct}"><div class="inner"><b>${score}/${total}</b><span>الدرجة النهائية</span></div></div>
+      <div class="verdict">${verdict}</div>
+      <div class="sub-verdict">${esc(pack.subject)} · ${esc(pack.label)}</div>
+      <div class="chips"><span class="chipstat">الوقت ${mins}</span><span class="chipstat">الدقة ${pct}%</span><span class="chipstat">+${score * 10} نقطة</span></div>
+      ${tg}
+      ${sent === false ? `<button class="btn btn-ghost" id="retrySend" style="margin-top:14px;width:100%;justify-content:center">ابعت الدرجة تاني</button>` : ''}
+    </div>
+    <div class="review">
+      <h3>مراجعة سريعة</h3>
+      ${rows.map(r => `<div class="rev-row">
+        <div class="mark ${r.ok ? 'ok' : 'no'}">${r.ok ? '✓' : '✕'}</div>
+        <div class="txt">${esc(r.q)}<span>${r.ok ? 'إجابتك صح' : 'الإجابة الصح: ' + esc(r.correct)}</span>${srcLine(r)}</div>
+      </div>`).join('')}
+      <div style="display:flex;gap:12px;margin-top:22px;flex-wrap:wrap">
+        <a class="btn btn-primary" href="#/s/${encodeURIComponent(pack.subject)}">امتحان تاني</a>
+        <a class="btn btn-ghost" href="#/">خروج إلى المواد</a>
+      </div>
+    </div>
+  </section>`;
+  const retry = document.getElementById('retrySend');
+  if (retry) retry.onclick = async () => {
+    retry.disabled = true; retry.textContent = 'بيبعت…';
+    try {
+      const r = await fetch(GRADE_URL, {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({subject: pack.subject, lesson: pack.label, score, total, seconds, name})});
+      const j = await r.json();
+      renderResult({pack, rows, score, total, seconds, sent: Boolean(j.ok), name});
+    } catch { renderResult({pack, rows, score, total, seconds, sent: false, name}); }
+  };
+}
+
+/* ---------- 9. درجاتك المحفوظة ---------- */
+function scoresPage(){
+  const hist = store.get('az_history', []);
+  app.innerHTML = `
+  <section style="padding:10px 0 60px">
+    <div class="section-head"><div><h2>درجاتك المحفوظة</h2><p>آخر ${hist.length} ${hist.length === 1 ? 'امتحان' : 'امتحانات'} على الجهاز ده، وكلها اتبعتت على البوت.</p></div></div>
+    ${hist.length ? `<div class="subjects" style="grid-template-columns:repeat(2,1fr)">${hist.map(h => `<article class="subject" style="cursor:default">
+      <p style="margin:0 0 6px;font-size:12px;color:#9aa3c7">${esc(h.subject)}</p>
+      <h3 style="font-size:17px">${esc(h.lesson)}</h3>
+      <div class="subject-foot" style="margin-top:16px"><span><b>${h.score}/${h.total}</b></span><span>${new Date(h.at).toLocaleDateString('ar-EG')}</span></div>
+    </article>`).join('')}</div>` : `<p style="color:#9aa3c7">مفيش درجات محفوظة في الصفحة دي. <a class="chip" href="#/">المواد</a></p>`}
+  </section>`;
+}
+
+/* ---------- 10. إزاي بيشتغل / الخصوصية ---------- */
+function aboutPage(){
+  const t = INDEX.totals;
+  app.innerHTML = `
+  <section style="padding:10px 0 60px;max-width:780px">
+    <div class="section-head"><div><h2>إزاي بيشتغل</h2><p>نفس بوت التيليجرام، بس على الويب — نفس التقسيم ونفس الأسئلة.</p></div></div>
+    <div class="review">
+      <p style="line-height:2;color:#c3cae8">١. <b>المواد</b>: كل مادة لها صفحتها، وجواها قسمين زي البوت: 📝 امتحانات بدرجات (الترم، امتحان على درس، امتحان مخصص من درس لدرس) و 📚 تدريب من غير درجات (بنك أسئلة إضافي وأسئلة مقالية).</p>
+      <p style="line-height:2;color:#c3cae8">٢. <b>الامتحان</b>: ١٠ أسئلة اختيار من متعدد، التصحيح بعد التسليم، والدرجة بتوصل على بوت التيليجرام <b>@iloveusomuchktktbot</b>.</p>
+      <p style="line-height:2;color:#c3cae8">٣. <b>المقالي</b>: زي البوت بالظبط — مجموعات، من غير تصحيح تلقائي ومن غير درجات، بس تقدر تشوف الإجابة النموذجية بعد ما تجاوب.</p>
+      <p style="line-height:2;color:#9aa3c7">إجمالي البنك: ${num(t.questions)} سؤال في ${t.subjects} مادة (${num(t.mcq)} اختيار من متعدد + ${num(t.essays)} مقالي)، من كتب الأزهر 2026/2027.</p>
+    </div>
+  </section>`;
+}
+
+function privacyPage(){
+  app.innerHTML = `
+  <section style="padding:10px 0 60px;max-width:780px">
+    <div class="section-head"><div><h2>الخصوصية</h2><p>الموقع مش بيسألك على اسمك ولا رقمك.</p></div></div>
+    <div class="review">
+      <p style="line-height:2;color:#c3cae8">الموقع بيبعت للبوت حاجة واحدة بس: اسم المادة، اسم الامتحان، الدرجة، عدد الأسئلة، والوقت. الدرجة دي بتظهر للأدمن في البوت زي امتحانات البوت بالظبط.</p>
+      <p style="line-height:2;color:#c3cae8">سجل الدرجات اللي بتشوفه في صفحة «درجاتي» محفوظ على جهازك انت بس (متصفحك)، ومش مرفوع على أي سيرفر.</p>
+      <p style="line-height:2;color:#9aa3c7">لو عايز تمسح اللي على جهازك: امسح بيانات الموقع من إعدادات المتصفح.</p>
+    </div>
+  </section>`;
+}
+
+boot();
