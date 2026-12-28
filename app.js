@@ -104,6 +104,7 @@ function homePage(){
         <a class="btn btn-primary" href="#/s/${encodeURIComponent(normal[0].name)}">ابدأ بالمادة الأولى</a>
         <a class="btn btn-ghost" href="#/scores">درجاتك المحفوظة</a>
       </div>
+      ${progressStrip()}
       <div class="stats">
         <div class="stat"><b>${num(t.questions)}</b><span>سؤال كامل زي البوت</span></div>
         <div class="stat"><b>${t.subjects}</b><span>مادة</span></div>
@@ -144,6 +145,19 @@ function homePage(){
   app.querySelectorAll('[data-subject]').forEach(card => card.onclick = () => { location.hash = '#/s/' + encodeURIComponent(card.dataset.subject); });
   const f = app.querySelector('[data-fiqh]');
   if (f) f.onclick = () => { location.hash = '#/fiqh'; };
+}
+
+
+function progressStrip(){
+  const hist = store.get('az_history', []);
+  if (!hist.length) return '';
+  const solved = hist.reduce((n, h) => n + (h.total || 0), 0);
+  const best = hist.reduce((m, h) => Math.max(m, Math.round((h.score / Math.max(1, h.total)) * 100)), 0);
+  const last = hist[0];
+  return `<div class="mini-q" style="margin:14px 0 0;padding:10px 12px">
+    <p style="margin:0;font-size:12.5px;color:#c3cae8;line-height:1.9">وصلتك ${hist.length} امتحان · حليت ${num(solved)} سؤال · أعلى درجة ${best}%</p>
+    <p style="margin:4px 0 0;font-size:12px;color:#9aa3c7">آخر امتحان: ${esc(last.lesson || '')} — <a href="#/scores" style="color:#9fd8ff;text-decoration:none">درجاتك المحفوظة ←</a></p>
+  </div>`;
 }
 
 function subjectCard(s, i){
@@ -340,7 +354,7 @@ function essayQuestion(raw){
       <div class="qcard" style="margin-top:16px">
         <div class="qmeta"><span class="pill">سؤال ${n + 1} من ${num(s.essays.length)}</span><span class="pill dim">مقالي${q.t ? ' · ' + esc(q.t) : ''}</span></div>
         <p class="qtext">${esc(q.q)}</p>
-        ${srcLine(q, 'margin-top:12px')}
+        ${showModel ? srcLine(q, 'margin-top:12px') : ''}
 
         <label class="essay-box" style="display:block;margin-top:16px">
           <span style="color:#9aa3c7;font-size:12px;display:block;margin-bottom:6px">اكتب إجابتك هنا</span>
@@ -561,7 +575,7 @@ function renderResult({pack, rows, score, total, seconds, sent, error, name}){
       <h3>مراجعة سريعة</h3>
       ${rows.map(r => `<div class="rev-row">
         <div class="mark ${r.ok ? 'ok' : 'no'}">${r.ok ? '✓' : '✕'}</div>
-        <div class="txt">${esc(r.q)}<span>${r.ok ? 'إجابتك صح' : 'الإجابة الصح: ' + esc(r.correct)}</span>${srcLine(r)}</div>
+        <div class="txt">${esc(r.q)}<span>${r.ok ? 'إجابتك صح' : 'الإجابة الصح: ' + esc(r.correct)}</span>${r.ok ? '' : srcLine(r)}</div>
       </div>`).join('')}
       <div style="display:flex;gap:12px;margin-top:22px;flex-wrap:wrap">
         <a class="btn btn-primary" href="#/s/${encodeURIComponent(pack.subject)}">امتحان تاني</a>
