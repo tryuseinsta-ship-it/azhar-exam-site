@@ -83,6 +83,8 @@ function route(){
   if (h.startsWith('essays/')) return essaysPage(decodeURIComponent(h.slice(7)));
   if (h.startsWith('essay/')) return essayQuestion(decodeURIComponent(h.slice(6)));
   if (h === 'fiqh') return fiqhPage();
+  if (h === 'me') return mePage();
+  if (h === 'mistakes') return startMistakes();
   if (h === 'scores') return scoresPage();
   if (h === 'about') return aboutPage();
   if (h === 'privacy') return privacyPage();
@@ -98,6 +100,7 @@ function homePage(){
   <section class="hero">
     <div>
       <div class="kicker"><i></i> تانية ثانوي أزهري · القسم العلمي · 2026/2027</div>
+      ${profile().name ? `<p style="color:#c3cae8;font-size:14px;margin:10px 0 0">أهلاً يا ${esc(profile().name)} 👋</p>` : ''}
       <h1 class="display">امتحن نفسك<br><span class="grad">زي الأزهر بالظبط</span></h1>
       <p class="lead">📚 اختار المادة. جوه كل مادة هتلاقي امتحانات بدرجات، وتدريبات من غير درجات حسب المتاح. نماذج الترم الأول مبنية على الكتب الرسمية.</p>
       <div class="cta-row">
@@ -549,6 +552,15 @@ async function finishExam(){
   const doneKey = 'az_done_' + pack.subject;
   store.set(doneKey, store.get(doneKey, 0) + rows.length);
 
+  const wrongBank = store.get('az_wrong', []);
+  const byText = new Map(wrongBank.map(w => [w.q, w]));
+  rows.forEach((r, k) => {
+    const src = picked[k];
+    if (r.ok) byText.delete(r.q);
+    else byText.set(r.q, {q: r.q, o: src.o, a: src.a, e: src.e || '', src: src.src, pg: src.pg, loc: src.loc, subject: pack.subject, topic: pack.label, at: Date.now()});
+  });
+  store.set('az_wrong', [...byText.values()].slice(-300));
+
   renderResult({pack, rows, score, total: rows.length, seconds, sent, error, name});
 }
 
@@ -592,6 +604,116 @@ function renderResult({pack, rows, score, total, seconds, sent, error, name}){
       renderResult({pack, rows, score, total, seconds, sent: Boolean(j.ok), name});
     } catch { renderResult({pack, rows, score, total, seconds, sent: false, name}); }
   };
+}
+
+
+/* ---------- حسابي / تقدمي ---------- */
+function profile(){ return store.get('az_profile', {name: ''}); }
+function subjectStats(){
+  const hist = store.get('az_history', []);
+  const map = new Map();
+  for (const h of hist) {
+    const e = map.get(h.subject) || {subject: h.subject, n: 0, score: 0, total: 0};
+    e.n += 1; e.score += h.score; e.total += h.total;
+    map.set(h.subject, e);
+  }
+  return [...map.values()].map(e => ({...e, pct: Math.round(e.score / Math.max(1, e.total) * 100)})).sort((a, b) => a.pct - b.pct);
+}
+function streakDays(){
+  const days = new Set(store.get('az_history', []).map(h => new Date(h.at).toDateString()));
+  if (!days.size) return 0;
+  let n = 0; const d = new Date();
+  for (;;) {
+    if (days.has(d.toDateString())) { n++; d.setDate(d.getDate() - 1); }
+    else if (n === 0 && d.toDateString() === new Date().toDateString()) { d.setDate(d.getDate() - 1); }
+    else break;
+  }
+  return n;
+}
+
+function mePage(){
+  const hist = store.get('az_history', []);
+  const wrong = store.get('az_wrong', []);
+  const pr = profile();
+  const stats = subjectStats();
+  const solved = hist.reduce((n, h) => n + (h.total || 0), 0);
+  const right = hist.reduce((n, h) => n + (h.score || 0), 0);
+  const avg = hist.length ? Math.round(right / Math.max(1, solved) * 100) : 0;
+  const weak = stats.filter(s => s.n >= 1 && s.pct < 75).slice(0, 4);
+  const strong = [...stats].sort((a, b) => b.pct - a.pct).filter(s => s.pct >= 75).slice(0, 3);
+  app.innerHTML = `
+  <section style="padding:10px 0 50px">
+    <div class="section-head"><div><h2>تقدمي</h2><p>كل حاجة محفوظة على جهازك — من غير حساب ولا تسجيل.</p></div></div>
+
+    <div class="review" style="margin-bottom:16px">
+      <label style="display:grid;gap:6px">
+        <span style="color:#9aa3c7;font-size:12px">اسمك (اختياري)</span>
+        <input id="prName" value="${esc(pr.name || '')}" placeholder="اكتب اسمك" style="padding:11px 13px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid var(--line);color:var(--ink);font-family:inherit;font-size:14px">
+      </label>
+      <p style="color:#8f98bf;font-size:12px;margin:8px 0 0">الاسم بيظهر في ترحيب الصفحة الرئيسية بس، ومش بيتبعت لأي مكان.</p>
+    </div>
+
+    <div class="subjects" style="grid-template-columns:repeat(4,1fr);margin-bottom:20px">
+      <div class="subject" style="cursor:default"><p style="margin:0;font-size:11px;color:#9aa3c7">امتحانات</p><h3 style="font-size:22px">${num(hist.length)}</h3></div>
+      <div class="subject" style="cursor:default"><p style="margin:0;font-size:11px;color:#9aa3c7">أسئلة محلولة</p><h3 style="font-size:22px">${num(solved)}</h3></div>
+      <div class="subject" style="cursor:default"><p style="margin:0;font-size:11px;color:#9aa3c7">متوسط الدقة</p><h3 style="font-size:22px">${avg}%</h3></div>
+      <div class="subject" style="cursor:default"><p style="margin:0;font-size:11px;color:#9aa3c7">أيام متواصلة</p><h3 style="font-size:22px">${streakDays()}</h3></div>
+    </div>
+
+    ${stats.length ? `<div class="review" style="margin-bottom:16px">
+      <h3>دقتك في كل مادة</h3>
+      ${stats.map(s => `<div style="margin:10px 0">
+        <div style="display:flex;justify-content:space-between;font-size:12.5px;color:#c3cae8"><span>${esc(s.subject)}</span><span>${s.pct}% · ${s.n} امتحان</span></div>
+        <div class="bar" style="margin-top:5px"><i style="width:${s.pct}%;background:${s.pct >= 75 ? '#c6ff3d' : s.pct >= 50 ? '#ffb020' : '#ff3d8b'}"></i></div>
+      </div>`).join('')}
+    </div>` : ''}
+
+    <div class="subjects" style="grid-template-columns:repeat(2,1fr)">
+      <article class="subject" data-go="#/mistakes" style="--accent:#ff3d8b;--accent-2:#ffb020;--accent-soft:#ff3d8b18;--accent-line:#ff3d8b55;--accent-glow:#ff3d8b44">
+        <p style="margin:0 0 6px;font-size:11px;color:#9aa3c7">مراجعة</p>
+        <h3 style="font-size:16px">أخطائي</h3>
+        <p style="font-size:11.5px">${wrong.length ? num(wrong.length) + ' سؤال غلط محفوظ — راجعهم في امتحان' : 'مفيش أخطاء محفوظة لحد الآن'}</p>
+        <div class="subject-foot"><span>${wrong.length ? 'ابدأ المراجعة' : 'ابدأ امتحان الأول'}</span><span class="go">←</span></div>
+      </article>
+      <article class="subject" data-go="#/scores" style="--accent:#7c5cff;--accent-2:#25e5ff;--accent-soft:#7c5cff18;--accent-line:#7c5cff55;--accent-glow:#7c5cff44">
+        <p style="margin:0 0 6px;font-size:11px;color:#9aa3c7">سجل</p>
+        <h3 style="font-size:16px">درجاتك المحفوظة</h3>
+        <p style="font-size:11.5px">${hist.length ? 'آخر ' + num(hist.length) + ' امتحان على الجهاز' : 'لسه مفيش امتحانات'}</p>
+        <div class="subject-foot"><span>افتح السجل</span><span class="go">←</span></div>
+      </article>
+    </div>
+
+    ${weak.length ? `<h3 style="margin:26px 0 12px;font-size:17px">محتاج تقوّي فيه</h3>
+    <div class="subjects" style="grid-template-columns:repeat(2,1fr)">
+      ${weak.map(w => `<article class="subject" data-go="#/s/${encodeURIComponent(w.subject)}" style="--accent:#ffb020;--accent-2:#ff3d8b;--accent-soft:#ffb02018;--accent-line:#ffb02055;--accent-glow:#ffb02044">
+        <p style="margin:0 0 6px;font-size:11px;color:#9aa3c7">دقة ${w.pct}%</p>
+        <h3 style="font-size:16px">${esc(w.subject)}</h3>
+        <div class="subject-foot"><span>${w.n} امتحان · اتدرب تاني</span><span class="go">←</span></div>
+      </article>`).join('')}
+    </div>` : ''}
+
+    ${strong.length ? `<h3 style="margin:26px 0 12px;font-size:17px">أقوى موادك</h3>
+    <div class="subjects" style="grid-template-columns:repeat(2,1fr)">
+      ${strong.map(w => `<article class="subject" data-go="#/s/${encodeURIComponent(w.subject)}" style="--accent:#c6ff3d;--accent-2:#25e5ff;--accent-soft:#c6ff3d18;--accent-line:#c6ff3d55;--accent-glow:#c6ff3d44">
+        <p style="margin:0 0 6px;font-size:11px;color:#9aa3c7">دقة ${w.pct}%</p>
+        <h3 style="font-size:16px">${esc(w.subject)}</h3>
+        <div class="subject-foot"><span>كمّل</span><span class="go">←</span></div>
+      </article>`).join('')}
+    </div>` : ''}
+  </section>`;
+  app.querySelectorAll('[data-go]').forEach(c => c.onclick = () => { location.hash = c.dataset.go; });
+  const inp = document.getElementById('prName');
+  if (inp) inp.onchange = () => { store.set('az_profile', {name: inp.value.trim().slice(0, 30)}); flash('اتحفظ'); };
+}
+
+function startMistakes(){
+  const wrong = store.get('az_wrong', []);
+  if (!wrong.length) {
+    app.innerHTML = `<section style="padding:40px 0;text-align:center"><h2 style="font-size:20px;margin-bottom:10px">مفيش أخطاء محفوظة</h2><p style="color:#9aa3c7;font-size:13px">حل امتحان الأول، وأي سؤال تغلط فيه هيتحفظ هنا تلقائيًا.</p><a class="chip" href="#/" style="display:inline-block;margin-top:14px">المواد</a></section>`;
+    return;
+  }
+  const pack = {kind: 'mcq', subject: 'مراجعة الأخطاء', label: 'أخطائي', questions: wrong.map(w => ({q: w.q, o: w.o, a: w.a, e: w.e, src: w.src, pg: w.pg, loc: w.loc}))};
+  beginExam(pack);
 }
 
 /* ---------- 9. درجاتك المحفوظة ---------- */
