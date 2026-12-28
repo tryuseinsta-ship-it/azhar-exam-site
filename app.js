@@ -68,8 +68,13 @@ async function boot(){
     app.innerHTML = '<section style="padding:50px 20px;text-align:center"><h1 style="font-size:26px;margin-bottom:14px">مش قادر أحمّل الأسئلة</h1><p style="color:#9aa3c7;line-height:1.9">اتأكد من الإنترنت وجرب تاني.</p><button class="btn btn-primary" style="margin-top:18px" onclick="location.reload()">جرب تاني</button></section>';
     return;
   }
-  route();
-  window.addEventListener('hashchange', route);
+  routeAndSync();
+  window.addEventListener('hashchange', routeAndSync);
+}
+
+function syncStreak(){
+  const el = document.getElementById('streakText');
+  if (el) el.textContent = arDays(streakDays());
 }
 
 function route(){
@@ -89,6 +94,12 @@ function route(){
   if (h === 'about') return aboutPage();
   if (h === 'privacy') return privacyPage();
   return homePage();
+}
+
+function routeAndSync(){
+  const r = route();
+  syncStreak();
+  return r;
 }
 
 /* ---------- 1. القائمة الرئيسية: اختار المادة ---------- */
@@ -158,7 +169,7 @@ function progressStrip(){
   const best = hist.reduce((m, h) => Math.max(m, Math.round((h.score / Math.max(1, h.total)) * 100)), 0);
   const last = hist[0];
   return `<div class="mini-q" style="margin:14px 0 0;padding:10px 12px">
-    <p style="margin:0;font-size:12.5px;color:#c3cae8;line-height:1.9">وصلتك ${hist.length} ${hist.length === 1 ? 'امتحان' : 'امتحانات'} · حليت ${num(solved)} سؤال · أعلى درجة ${best}%</p>
+    <p style="margin:0;font-size:12.5px;color:#c3cae8;line-height:1.9">وصلتك ${arExams(hist.length)} · حليت ${num(solved)} سؤال · أعلى درجة ${best}%</p>
     <p style="margin:4px 0 0;font-size:12px;color:#9aa3c7">آخر امتحان: ${esc(last.lesson || '')} — <a href="#/scores" style="color:#9fd8ff;text-decoration:none">درجاتك المحفوظة ←</a></p>
   </div>`;
 }
@@ -621,6 +632,22 @@ function subjectStats(){
   }
   return [...map.values()].map(e => ({...e, pct: Math.round(e.score / Math.max(1, e.total) * 100)})).sort((a, b) => a.pct - b.pct);
 }
+
+function arDays(n){
+  if (n === 0) return '0 يوم';
+  if (n === 1) return 'يوم واحد';
+  if (n === 2) return 'يومين';
+  if (n <= 10) return n + ' أيام';
+  return n + ' يوم';
+}
+function arExams(n){
+  if (n === 0) return 'مفيش امتحانات';
+  if (n === 1) return 'امتحان واحد';
+  if (n === 2) return 'امتحانين';
+  if (n <= 10) return n + ' امتحانات';
+  return n + ' امتحان';
+}
+
 function streakDays(){
   const days = new Set(store.get('az_history', []).map(h => new Date(h.at).toDateString()));
   if (!days.size) return 0;
@@ -662,7 +689,7 @@ function mePage(){
         <div class="chips" style="margin-top:8px">
           <span class="chipstat">${num(hist.length)} امتحان</span>
           <span class="chipstat">${num(solved)} سؤال</span>
-          <span class="chipstat">${streakDays()} يوم متواصل</span>
+          <span class="chipstat">${arDays(streakDays())} متواصل</span>
         </div>
       </div>
     </div>
